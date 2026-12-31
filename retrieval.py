@@ -49,5 +49,17 @@ if __name__ == "__main__":
     parser.add_argument("pdf")
     parser.add_argument("question")
     parser.add_argument("--policy", choices=["raw", "focus", "expand", "strip"], default="raw")
+    parser.add_argument("--arm", choices=["bm25", "dense", "rrf"], default="bm25")
     args = parser.parse_args()
-    print(json.dumps(BM25(pages(args.pdf)).search(rewrite(args.question, args.policy))))
+    texts = pages(args.pdf)
+    if args.arm == "bm25":
+        ranking = BM25(texts).search(rewrite(args.question, args.policy))
+    else:
+        from dense import Dense, Encoder, rrf
+        semantic = Dense(texts, Encoder()).search(args.question, 20)
+        if args.arm == "dense":
+            ranking = semantic[:5]
+        else:
+            lexical = BM25(texts).search(rewrite(args.question, args.policy), 20)
+            ranking = rrf(lexical, semantic)
+    print(json.dumps(ranking))
