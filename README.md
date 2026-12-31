@@ -75,3 +75,16 @@ of the first ten fused pages. Return five page IDs with raw logits, preserving
 fusion order on ties. Scores across different arms are on different scales.
 Indexing all passages can be slow on CPU. Reuse Passages and CrossEncoder
 instances for repeated questions.
+
+### Choose the cross-encoder
+
+The reranking arm accepts `--reranker minilm` or `--reranker bge`.
+Both use the same candidate passage per page and the same page cutoff.
+
+```sh
+./fetch-bge.sh
+python retrieval.py filing.pdf 'What was FY2022 capex?' --arm rerank --policy focus --reranker bge
+```
+
+The optional BGE model uses a pinned quantized ONNX export with its own tokenizer.
+See the [FinanceBench reranker comparison](https://github.com/barreag/eval-workspace/blob/main/RERANKER_RESULTS.md).

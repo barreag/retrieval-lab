@@ -50,6 +50,8 @@ if __name__ == "__main__":
     parser.add_argument("question")
     parser.add_argument("--policy", choices=["raw", "focus", "expand", "strip"], default="raw")
     parser.add_argument("--arm", choices=["bm25", "dense", "rrf", "passages", "passage-rrf", "rerank"], default="bm25")
+    parser.add_argument("--reranker", choices=["minilm", "bge"], default="minilm",
+                        help="model used by --arm rerank")
     args = parser.parse_args()
     texts = pages(args.pdf)
     if args.arm == "bm25":
@@ -66,7 +68,8 @@ if __name__ == "__main__":
             ranking = fused[:5]
             if args.arm == "rerank":
                 from cross import CrossEncoder
-                ranking = CrossEncoder().rerank(args.question, candidates(fused, best, index.parts))
+                ranking = CrossEncoder.from_model(args.reranker).rerank(
+                    args.question, candidates(fused, best, index.parts))
     else:
         from dense import Dense, Encoder, rrf
         semantic = Dense(texts, Encoder()).search(args.question, 20)

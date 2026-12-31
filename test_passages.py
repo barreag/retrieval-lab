@@ -48,3 +48,10 @@ class PageTests(unittest.TestCase):
         self.assertEqual(model.rerank("question", []), [])
         with self.assertRaises(ValueError):
             model.rerank("question", [(1, "x"), (1, "y")])
+
+    @unittest.skipUnless((DATA/"bge/model_quantized.onnx").exists(), "download BGE reranker")
+    def test_bge_cross(self):
+        model = CrossEncoder.from_model("bge")
+        result = model.rerank("What is the capital of France?",
+                              [(8, "The weather is nice."), (3, "Paris is the capital of France.")], 2)
+        self.assertEqual([page for page, _ in result], [3, 8])
