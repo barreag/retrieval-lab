@@ -142,3 +142,8 @@ python retrieval.py filing.pdf 'What drove gross margin change?' --arm routed --
 ```
 
 See the [slot-reservation and runtime router evaluation](https://github.com/barreag/eval-workspace/blob/main/ROUTER_RESULTS.md).
+
+The routed arm escalates an empty ranking and rejects non-finite or
+out-of-range thresholds. The CLI and the paired answer benchmark use
+`router.route_query`. An escalation is a decision for the caller to act on.
+Existing numeric thresholds are experimental policy settings.

@@ -5,6 +5,7 @@ from router import (
     compute_risk,
     extract_signals,
     route_decision,
+    route_query,
     search_slot_reserved,
 )
 from structured import FieldBM25, search_decomposed
@@ -80,6 +81,21 @@ class RouterTests(unittest.TestCase):
             route_decision(0.1, 0.7, policy_version="v2", fitted_policy_version="v1")["reason"],
             "stale_threshold_refit_required",
         )
+
+
+    def test_route_query_fails_closed(self):
+        index = FieldBM25(["Accounts receivable", "Cash and equivalents"])
+        result = route_query(index, "zyxwmystery")
+        self.assertEqual(result["ranking"], [])
+        self.assertEqual(result["decision"]["reason"], "no_candidates")
+        unavailable = route_query(index, "receivable", semantic_search=lambda pages, question: [])
+        self.assertEqual(unavailable["decision"]["reason"], "no_semantic_candidates")
+        for threshold in (float("nan"), float("inf"), -0.1, 1.1):
+            self.assertEqual(route_query(index, "receivable", threshold=threshold)
+                             ["decision"]["reason"], "invalid_threshold")
+        regular = route_query(index, "receivable", threshold=1.0)
+        self.assertEqual(regular["ranking"], search_slot_reserved(index, "receivable"))
+        self.assertEqual(regular["decision"]["action"], "accept")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 import math
 import re
 
-from queries import decompose_query
+from queries import decompose_query, strip_boilerplate
 from structured import rrf, search_decomposed
 
 JUDGMENT_RE = re.compile(
@@ -19,6 +19,7 @@ T2_AGNOSTIC_WEIGHTS = {"flat_margin": 0.35, "low_overlap": 0.65}
 
 DEFAULT_T1_THRESHOLD = 0.716
 DEFAULT_T2_THRESHOLD = 0.769
+_DEFAULT_THRESHOLD = object()
 
 
 def search_slot_reserved(index, question, k=5, depth=20, constant=12, raw_weight=0.25):
@@ -96,8 +97,41 @@ def route_decision(risk, threshold, hard_rule=False,
         return {"action": "escalate", "reason": "hard_rule"}
     if threshold is None:
         return {"action": "escalate", "reason": "no_feasible_threshold"}
-    if not math.isfinite(risk):
+    if not math.isfinite(threshold) or not 0 <= threshold <= math.nextafter(1.0, math.inf):
+        return {"action": "escalate", "reason": "invalid_threshold"}
+    if risk is None or not math.isfinite(risk) or not 0 <= risk <= 1:
         return {"action": "escalate", "reason": "missing_risk_score"}
     if risk >= threshold:
         return {"action": "escalate", "reason": "risk_threshold"}
     return {"action": "accept", "reason": "below_threshold"}
+
+
+def route_query(index, question, *, k=5, semantic_search=None, threshold=_DEFAULT_THRESHOLD):
+    """Run the same retrieval and routing policy for the CLI and offline evaluation.
+
+    The optional semantic search receives candidate page IDs and the cleaned question.
+    The decision concerns the ranking returned here. Escalation is left to the caller.
+    """
+    lexical = search_slot_reserved(index, question, k=max(k, 15))
+    lex_pages = [page for page, _ in lexical]
+    ranking = lexical[:k]
+    weights = T1_WEIGHTS if semantic_search is None else T2_DEV_WEIGHTS
+    if threshold is _DEFAULT_THRESHOLD:
+        threshold = DEFAULT_T1_THRESHOLD if semantic_search is None else DEFAULT_T2_THRESHOLD
+
+    semantic = None
+    if semantic_search is not None and lexical:
+        semantic = semantic_search(lex_pages, strip_boilerplate(question))
+        ranking = rrf(lexical, semantic, k=k, constant=12, weights=(1.0, 0.45))
+
+    sem_pages = [page for page, _ in semantic] if semantic is not None else None
+    signals = extract_signals(question, index, lex_pages, sem_pages=sem_pages)
+    if not ranking:
+        return dict(ranking=ranking, risk=None, signals=signals,
+                    decision={"action": "escalate", "reason": "no_candidates"})
+    if semantic_search is not None and not semantic:
+        return dict(ranking=ranking, risk=None, signals=signals,
+                    decision={"action": "escalate", "reason": "no_semantic_candidates"})
+    risk = compute_risk(signals, weights)
+    return dict(ranking=ranking, risk=risk, signals=signals,
+                decision=route_decision(risk, threshold))

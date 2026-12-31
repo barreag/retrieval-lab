@@ -71,38 +71,23 @@ if __name__ == "__main__":
         from structured import FieldBM25
         ranking = search_slot_reserved(FieldBM25(texts), args.question)
     elif args.arm == "routed":
-        from router import (
-            DEFAULT_T1_THRESHOLD,
-            DEFAULT_T2_THRESHOLD,
-            T1_WEIGHTS,
-            T2_DEV_WEIGHTS,
-            compute_risk,
-            extract_signals,
-            route_decision,
-            search_slot_reserved,
-        )
+        from router import route_query
         from structured import FieldBM25
+
         index = FieldBM25(texts)
-        lexical = search_slot_reserved(index, args.question, k=15)
-        lex_pages = [p for p, _ in lexical]
+        options = {}
+        if args.threshold is not None:
+            options["threshold"] = args.threshold
         if args.route_hybrid or args.embedder != "minilm":
-            from dense import Encoder, rrf
+            from dense import Encoder
             from passages import score_candidate_pages
-            sem, _ = score_candidate_pages(texts, lex_pages, strip_boilerplate(args.question),
-                                           Encoder.from_model(args.embedder))
-            sem_pages = [p for p, _ in sem]
-            signals = extract_signals(args.question, index, lex_pages, sem_pages=sem_pages)
-            weights = T2_DEV_WEIGHTS
-            threshold = DEFAULT_T2_THRESHOLD if args.threshold is None else args.threshold
-            ranking = rrf(lexical, sem, k=5, constant=12, weights=(1.0, 0.45))
-        else:
-            signals = extract_signals(args.question, index, lex_pages)
-            weights = T1_WEIGHTS
-            threshold = DEFAULT_T1_THRESHOLD if args.threshold is None else args.threshold
-            ranking = lexical[:5]
-        risk = compute_risk(signals, weights)
-        decision = route_decision(risk, threshold)
-        print(json.dumps({"ranking": ranking, "risk": risk, "decision": decision, "signals": signals}))
+
+            def semantic_search(page_ids, question):
+                encoder = Encoder.from_model(args.embedder)
+                return score_candidate_pages(texts, page_ids, question, encoder)[0]
+
+            options["semantic_search"] = semantic_search
+        print(json.dumps(route_query(index, args.question, **options)))
         raise SystemExit(0)
     elif args.arm in ("contextual", "hybrid"):
         from dense import Encoder, rrf
