@@ -3,7 +3,7 @@ import math
 import re
 
 from queries import decompose_query, strip_boilerplate
-from structured import rrf, search_decomposed
+from structured import FieldBM25, NoSearchableText, rrf, search_decomposed
 
 JUDGMENT_RE = re.compile(
     r"\b(drove|driver|why|explain|consistent|high growth|capital[\s-]+intensive|"
@@ -135,3 +135,13 @@ def route_query(index, question, *, k=5, semantic_search=None, threshold=_DEFAUL
     risk = compute_risk(signals, weights)
     return dict(ranking=ranking, risk=risk, signals=signals,
                 decision=route_decision(risk, threshold))
+
+
+def route_filing(texts, question, **options):
+    """Build a filing index or return an escalation when extraction is empty."""
+    try:
+        index = FieldBM25(texts)
+    except NoSearchableText:
+        return dict(ranking=[], risk=None, signals={},
+                    decision={"action": "escalate", "reason": "no_searchable_text"})
+    return route_query(index, question, **options)

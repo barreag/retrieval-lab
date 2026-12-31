@@ -71,10 +71,8 @@ if __name__ == "__main__":
         from structured import FieldBM25
         ranking = search_slot_reserved(FieldBM25(texts), args.question)
     elif args.arm == "routed":
-        from router import route_query
-        from structured import FieldBM25
+        from router import route_filing
 
-        index = FieldBM25(texts)
         options = {}
         if args.threshold is not None:
             options["threshold"] = args.threshold
@@ -87,7 +85,7 @@ if __name__ == "__main__":
                 return score_candidate_pages(texts, page_ids, question, encoder)[0]
 
             options["semantic_search"] = semantic_search
-        print(json.dumps(route_query(index, args.question, **options)))
+        print(json.dumps(route_filing(texts, args.question, **options)))
         raise SystemExit(0)
     elif args.arm in ("contextual", "hybrid"):
         from dense import Encoder, rrf

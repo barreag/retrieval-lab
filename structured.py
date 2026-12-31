@@ -77,6 +77,10 @@ def tokens_with_bigrams(text, use_bigrams=True, stem=True):
     return out
 
 
+class NoSearchableText(ValueError):
+    """A filing has no searchable terms after extraction."""
+
+
 class FieldBM25:
     """Precomputed merged-postings BM25 over body and anchored header fields with clause-bounded bigrams."""
 
@@ -87,7 +91,7 @@ class FieldBM25:
         norm_texts = [normalize_text(t) for t in texts]
         body_c, body_len = self._count(norm_texts)
         if not sum(body_len):
-            raise ValueError("No searchable text")
+            raise NoSearchableText("No searchable text")
         self.lengths = body_len
         n = len(body_len)
         body_avg = sum(body_len) / n

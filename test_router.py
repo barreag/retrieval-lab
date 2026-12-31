@@ -5,6 +5,7 @@ from router import (
     compute_risk,
     extract_signals,
     route_decision,
+    route_filing,
     route_query,
     search_slot_reserved,
 )
@@ -84,6 +85,8 @@ class RouterTests(unittest.TestCase):
 
 
     def test_route_query_fails_closed(self):
+        empty = route_filing(["", "  "], "receivable")
+        self.assertEqual(empty["decision"]["reason"], "no_searchable_text")
         index = FieldBM25(["Accounts receivable", "Cash and equivalents"])
         result = route_query(index, "zyxwmystery")
         self.assertEqual(result["ranking"], [])
