@@ -99,10 +99,16 @@ EXPLICIT_STMTS = [
 ]
 
 
-def clean_query(question):
+def strip_boilerplate(question):
     text = question
     for pat in BOILERPLATE:
         text = pat.sub(" ", text)
+    cleaned = re.sub(r"\s+", " ", text).strip(" \t\r\n.,;:!?")
+    return cleaned or question
+
+
+def clean_query(question):
+    text = strip_boilerplate(question)
     parts = []
     for clause in CLAUSE_RE.split(text):
         toks = [t for t in re.findall(r"[^\W_]+", clause.casefold()) if t not in STOPWORDS]

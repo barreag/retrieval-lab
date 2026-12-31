@@ -42,14 +42,17 @@ class BM25:
 
 if __name__ == "__main__":
     import argparse
-    from queries import rewrite
+    from queries import rewrite, strip_boilerplate
     import json
 
     parser = argparse.ArgumentParser()
     parser.add_argument("pdf")
     parser.add_argument("question")
     parser.add_argument("--policy", choices=["raw", "focus", "expand", "strip"], default="raw")
-    parser.add_argument("--arm", choices=["bm25", "structured", "dense", "rrf", "passages", "passage-rrf", "rerank"], default="bm25")
+    parser.add_argument("--arm", choices=["bm25", "structured", "dense", "rrf", "passages",
+                                          "passage-rrf", "contextual", "hybrid", "rerank"], default="bm25")
+    parser.add_argument("--embedder", choices=["minilm", "bge-small"], default="minilm",
+                        help="dense embedding model for semantic and hybrid arms")
     parser.add_argument("--reranker", choices=["minilm", "bge"], default="minilm",
                         help="model used by --arm rerank")
     args = parser.parse_args()
@@ -59,10 +62,21 @@ if __name__ == "__main__":
     elif args.arm == "structured":
         from structured import FieldBM25, search_decomposed
         ranking = search_decomposed(FieldBM25(texts), args.question)
+    elif args.arm in ("contextual", "hybrid"):
+        from dense import Encoder, rrf
+        from passages import ContextualPassages
+        encoder = Encoder.from_model(args.embedder)
+        semantic, _ = ContextualPassages(texts, encoder).search(strip_boilerplate(args.question))
+        if args.arm == "contextual":
+            ranking = semantic[:5]
+        else:
+            from structured import FieldBM25, search_decomposed
+            lexical = search_decomposed(FieldBM25(texts), args.question, k=20)
+            ranking = rrf(lexical, semantic[:20], k=5, constant=12, weights=(1.0, 0.45))
     elif args.arm in ("passages", "passage-rrf", "rerank"):
         from dense import Encoder, rrf
         from passages import Passages, candidates
-        index = Passages(texts, Encoder())
+        index = Passages(texts, Encoder.from_model(args.embedder))
         semantic, best = index.search(args.question)
         ranking = semantic[:5]
         if args.arm != "passages":
@@ -75,7 +89,7 @@ if __name__ == "__main__":
                     args.question, candidates(fused, best, index.parts))
     else:
         from dense import Dense, Encoder, rrf
-        semantic = Dense(texts, Encoder()).search(args.question, 20)
+        semantic = Dense(texts, Encoder.from_model(args.embedder)).search(args.question, 20)
         if args.arm == "dense":
             ranking = semantic[:5]
         else:

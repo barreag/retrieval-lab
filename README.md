@@ -104,3 +104,24 @@ sub-query decomposition, and sharp weighted RRF (`k=12`) over the statement
 sub-queries and concept-enriched raw query. Raw BM25 (`--arm bm25 --policy raw`)
 remains the default for general PDFs. See the
 [Track 1 ablation and FinQA transfer results](https://github.com/barreag/eval-workspace/blob/main/TRACK1_RESULTS.md).
+
+## Contextual passages and hybrid search
+
+Install `requirements-dense.txt`, fetch the pinned 512-token
+[quantized BGE-small embedder](https://huggingface.co/Xenova/bge-small-en-v1.5),
+and run contextual passage or Track 2 hybrid retrieval:
+
+```sh
+./fetch-bge-small.sh
+python retrieval.py filing.pdf 'What was FY2022 capex?' --arm contextual --embedder bge-small
+python retrieval.py filing.pdf 'What was FY2022 capex?' --arm hybrid --embedder bge-small
+```
+
+`ContextualPassages` normalizes extracted text, keeps 48-token overlap across
+adjacent chunks, and prepends the page's anchored structural header to every
+continuation chunk within the encoder's token budget. `--arm hybrid` fuses
+Track 1 `FieldBM25` + decomposed queries with `ContextualPassages` (using
+boilerplate-stripped natural queries) via weighted sharp RRF (`k=12`, weights
+`1.0` lexical / `0.45` semantic). See
+[Track 2 results](https://github.com/barreag/eval-workspace/blob/main/TRACK2_RESULTS.md)
+and the [recent-paper benchmark comparison](https://github.com/barreag/eval-workspace/blob/main/LITERATURE.md).
