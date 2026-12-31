@@ -119,9 +119,11 @@ python retrieval.py filing.pdf 'What was FY2022 capex?' --arm hybrid --embedder 
 
 `ContextualPassages` normalizes extracted text, keeps 48-token overlap across
 adjacent chunks, and prepends the page's anchored structural header to every
-continuation chunk within the encoder's token budget. `--arm hybrid` fuses
-Track 1 `FieldBM25` + decomposed queries with `ContextualPassages` (using
-boilerplate-stripped natural queries) via weighted sharp RRF (`k=12`, weights
-`1.0` lexical / `0.45` semantic). See
+continuation chunk within the encoder's token budget. `--arm hybrid` uses a
+two-stage lexical-first flow: Stage 1 selects the top 15 candidate pages with
+Track 1 `FieldBM25` + decomposed queries; Stage 2 encodes contextual
+overlapping passages only for those 15 pages using boilerplate-stripped natural
+queries; sharp weighted RRF (`k=12`, weights `1.0` lexical / `0.45` semantic)
+fuses both rankings. See
 [Track 2 results](https://github.com/barreag/eval-workspace/blob/main/TRACK2_RESULTS.md)
 and the [recent-paper benchmark comparison](https://github.com/barreag/eval-workspace/blob/main/LITERATURE.md).

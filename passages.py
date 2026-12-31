@@ -179,3 +179,26 @@ class ContextualPassages:
 
     def search(self, query):
         return pool(self.dense.search(query, len(self.parts)), self.parents)
+
+
+def score_candidate_pages(texts, page_ids, query, encoder, overlap=48):
+    """Score contextual overlapping passages for selected physical page IDs only."""
+    if not page_ids or not query.strip():
+        return [], {}
+    tokenizer = Tokenizer.from_str(encoder.tokenizer.to_str())
+    tokenizer.no_padding()
+    tokenizer.no_truncation()
+    limit = encoder.max_length - 2
+    parts, parents = [], []
+    seen = set()
+    for page in page_ids:
+        if page in seen or not (0 <= page < len(texts)):
+            continue
+        seen.add(page)
+        for part in split_page_contextual(texts[page], tokenizer, limit=limit, overlap=overlap):
+            parts.append(part)
+            parents.append(page)
+    if not parts:
+        return [], {}
+    index = Dense(parts, encoder)
+    return pool(index.search(query, len(parts)), parents)

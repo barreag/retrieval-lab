@@ -64,15 +64,18 @@ if __name__ == "__main__":
         ranking = search_decomposed(FieldBM25(texts), args.question)
     elif args.arm in ("contextual", "hybrid"):
         from dense import Encoder, rrf
-        from passages import ContextualPassages
         encoder = Encoder.from_model(args.embedder)
-        semantic, _ = ContextualPassages(texts, encoder).search(strip_boilerplate(args.question))
+        clean_q = strip_boilerplate(args.question)
         if args.arm == "contextual":
+            from passages import ContextualPassages
+            semantic, _ = ContextualPassages(texts, encoder).search(clean_q)
             ranking = semantic[:5]
         else:
+            from passages import score_candidate_pages
             from structured import FieldBM25, search_decomposed
-            lexical = search_decomposed(FieldBM25(texts), args.question, k=20)
-            ranking = rrf(lexical, semantic[:20], k=5, constant=12, weights=(1.0, 0.45))
+            lexical = search_decomposed(FieldBM25(texts), args.question, k=15)
+            semantic, _ = score_candidate_pages(texts, [p for p, _ in lexical], clean_q, encoder)
+            ranking = rrf(lexical, semantic, k=5, constant=12, weights=(1.0, 0.45))
     elif args.arm in ("passages", "passage-rrf", "rerank"):
         from dense import Encoder, rrf
         from passages import Passages, candidates

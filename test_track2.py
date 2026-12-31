@@ -5,7 +5,7 @@ from queries import clean_query, strip_boilerplate
 
 try:
     from dense import Encoder, np, rrf
-    from passages import ContextualPassages, split_page_contextual
+    from passages import ContextualPassages, score_candidate_pages, split_page_contextual
     from structured import FieldBM25, search_decomposed
     from tokenizers import Tokenizer
 except ModuleNotFoundError as error:
@@ -84,6 +84,18 @@ class Track2Tests(unittest.TestCase):
         lex = search_decomposed(FieldBM25(pages), "What is the capital of France?", k=20)
         fused = rrf(lex, sem[:20], k=5, constant=12, weights=(1.0, 0.45))
         self.assertEqual(fused[0][0], 1)
+
+        # Lexical-first candidate scoring preserves original physical page IDs.
+        five_pages = [
+            "Intro page.",
+            "Quarterly marketing commentary and store openings.\n" * 6,
+            "Empty boilerplate page.",
+            "Appendix leases.",
+            "CONSOLIDATED STATEMENTS\n" + ("Financial line item. " * 120) + "\nParis is the capital of France.",
+        ]
+        cand_sem, _ = score_candidate_pages(five_pages, [1, 4], "What is the capital of France?", enc, overlap=48)
+        self.assertEqual([p for p, _ in cand_sem], [4, 1])
+        self.assertEqual(score_candidate_pages(five_pages, [], "query", enc), ([], {}))
 
 
 if __name__ == "__main__":
