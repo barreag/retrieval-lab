@@ -49,12 +49,16 @@ if __name__ == "__main__":
     parser.add_argument("pdf")
     parser.add_argument("question")
     parser.add_argument("--policy", choices=["raw", "focus", "expand", "strip"], default="raw")
-    parser.add_argument("--arm", choices=["bm25", "structured", "dense", "rrf", "passages",
-                                          "passage-rrf", "contextual", "hybrid", "rerank"], default="bm25")
+    parser.add_argument("--arm", choices=["bm25", "structured", "slot", "routed", "dense", "rrf",
+                                          "passages", "passage-rrf", "contextual", "hybrid", "rerank"], default="bm25")
     parser.add_argument("--embedder", choices=["minilm", "bge-small"], default="minilm",
                         help="dense embedding model for semantic and hybrid arms")
     parser.add_argument("--reranker", choices=["minilm", "bge"], default="minilm",
                         help="model used by --arm rerank")
+    parser.add_argument("--route-hybrid", action="store_true",
+                        help="enable neural candidate comparison inside --arm routed")
+    parser.add_argument("--threshold", type=float, default=None,
+                        help="override escalation risk threshold for --arm routed")
     args = parser.parse_args()
     texts = pages(args.pdf)
     if args.arm == "bm25":
@@ -62,6 +66,44 @@ if __name__ == "__main__":
     elif args.arm == "structured":
         from structured import FieldBM25, search_decomposed
         ranking = search_decomposed(FieldBM25(texts), args.question)
+    elif args.arm == "slot":
+        from router import search_slot_reserved
+        from structured import FieldBM25
+        ranking = search_slot_reserved(FieldBM25(texts), args.question)
+    elif args.arm == "routed":
+        from router import (
+            DEFAULT_T1_THRESHOLD,
+            DEFAULT_T2_THRESHOLD,
+            T1_WEIGHTS,
+            T2_DEV_WEIGHTS,
+            compute_risk,
+            extract_signals,
+            route_decision,
+            search_slot_reserved,
+        )
+        from structured import FieldBM25
+        index = FieldBM25(texts)
+        lexical = search_slot_reserved(index, args.question, k=15)
+        lex_pages = [p for p, _ in lexical]
+        if args.route_hybrid or args.embedder != "minilm":
+            from dense import Encoder, rrf
+            from passages import score_candidate_pages
+            sem, _ = score_candidate_pages(texts, lex_pages, strip_boilerplate(args.question),
+                                           Encoder.from_model(args.embedder))
+            sem_pages = [p for p, _ in sem]
+            signals = extract_signals(args.question, index, lex_pages, sem_pages=sem_pages)
+            weights = T2_DEV_WEIGHTS
+            threshold = DEFAULT_T2_THRESHOLD if args.threshold is None else args.threshold
+            ranking = rrf(lexical, sem, k=5, constant=12, weights=(1.0, 0.45))
+        else:
+            signals = extract_signals(args.question, index, lex_pages)
+            weights = T1_WEIGHTS
+            threshold = DEFAULT_T1_THRESHOLD if args.threshold is None else args.threshold
+            ranking = lexical[:5]
+        risk = compute_risk(signals, weights)
+        decision = route_decision(risk, threshold)
+        print(json.dumps({"ranking": ranking, "risk": risk, "decision": decision, "signals": signals}))
+        raise SystemExit(0)
     elif args.arm in ("contextual", "hybrid"):
         from dense import Encoder, rrf
         encoder = Encoder.from_model(args.embedder)

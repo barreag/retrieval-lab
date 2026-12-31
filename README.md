@@ -127,3 +127,18 @@ queries; sharp weighted RRF (`k=12`, weights `1.0` lexical / `0.45` semantic)
 fuses both rankings. See
 [Track 2 results](https://github.com/barreag/eval-workspace/blob/main/TRACK2_RESULTS.md)
 and the [recent-paper benchmark comparison](https://github.com/barreag/eval-workspace/blob/main/LITERATURE.md).
+
+## Multi-statement slot reservation and runtime routing
+
+Use `--arm slot` for round-robin slot allocation across multi-statement
+sub-queries (`IS`, `BS`, `CF`) without neural inference, or `--arm routed` to
+return rankings alongside normalized runtime risk signals and a fail-safe
+`accept` / `escalate` decision:
+
+```sh
+python retrieval.py filing.pdf 'What is the FY2021 inventory turnover ratio?' --arm slot
+python retrieval.py filing.pdf 'What drove gross margin change?' --arm routed
+python retrieval.py filing.pdf 'What drove gross margin change?' --arm routed --route-hybrid --embedder bge-small
+```
+
+See the [slot-reservation and runtime router evaluation](https://github.com/barreag/eval-workspace/blob/main/ROUTER_RESULTS.md).
