@@ -41,6 +41,14 @@ class Dense:
         self.index = faiss.IndexFlatIP(384)
         self.index.add(encoder.encode(texts))
 
+    @classmethod
+    def from_index(cls, index, encoder):
+        if index.d != 384 or index.metric_type != faiss.METRIC_INNER_PRODUCT:
+            raise ValueError("Expected 384-dimensional inner-product index")
+        obj = cls.__new__(cls)
+        obj.encoder, obj.index = encoder, index
+        return obj
+
     def search(self, query, k=5):
         if k <= 0 or not self.index.ntotal or not query.strip():
             return []

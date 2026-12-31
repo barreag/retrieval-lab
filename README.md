@@ -47,3 +47,31 @@ branch only. For fusion each branch returns up to 20 hits. Sum 1/(60 + rank)
 per result across branches, starting ranks at one and giving absent items zero.
 Return five results, breaking ties by physical page offset. Use the explicit
 focus flag to reproduce the [financial experiment](https://github.com/barreag/eval-workspace/blob/main/FUSION.md).
+
+## Structure-aware passages and reranking
+
+Install both dependency files and run the dense model fetcher above. The last
+command below also needs the separate cross-encoder download.
+
+```sh
+./fetch-cross.sh
+python retrieval.py filing.pdf 'What was FY2022 capex?' --arm passages
+python retrieval.py filing.pdf 'What was FY2022 capex?' --arm passage-rrf --policy focus
+python retrieval.py filing.pdf 'What was FY2022 capex?' --arm rerank --policy focus
+```
+
+Passages never cross a physical page. The splitter looks for SEC item, note,
+part and uppercase headings, paragraph breaks, sentence endings and line breaks
+in extracted PDF text. Within the latter half of a 254-token window it prefers
+higher-priority boundaries, then later offsets. Oversized lines fall back to
+token boundaries. This heuristic neither reconstructs table cells nor performs
+OCR. Blank pages stay out of the dense index without renumbering other pages.
+
+Use the highest cosine score on each page. Collapse all passage hits before
+selecting the first 20 pages, then fuse with the existing BM25 page ranking.
+The [MS MARCO MiniLM cross-encoder](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2)
+jointly scores the original question and the highest-cosine passage from each
+of the first ten fused pages. Return five page IDs with raw logits, preserving
+fusion order on ties. Scores across different arms are on different scales.
+Indexing all passages can be slow on CPU. Reuse Passages and CrossEncoder
+instances for repeated questions.

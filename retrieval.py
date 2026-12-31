@@ -49,11 +49,24 @@ if __name__ == "__main__":
     parser.add_argument("pdf")
     parser.add_argument("question")
     parser.add_argument("--policy", choices=["raw", "focus", "expand", "strip"], default="raw")
-    parser.add_argument("--arm", choices=["bm25", "dense", "rrf"], default="bm25")
+    parser.add_argument("--arm", choices=["bm25", "dense", "rrf", "passages", "passage-rrf", "rerank"], default="bm25")
     args = parser.parse_args()
     texts = pages(args.pdf)
     if args.arm == "bm25":
         ranking = BM25(texts).search(rewrite(args.question, args.policy))
+    elif args.arm in ("passages", "passage-rrf", "rerank"):
+        from dense import Encoder, rrf
+        from passages import Passages, candidates
+        index = Passages(texts, Encoder())
+        semantic, best = index.search(args.question)
+        ranking = semantic[:5]
+        if args.arm != "passages":
+            lexical = BM25(texts).search(rewrite(args.question, args.policy), 20)
+            fused = rrf(lexical, semantic[:20], k=10)
+            ranking = fused[:5]
+            if args.arm == "rerank":
+                from cross import CrossEncoder
+                ranking = CrossEncoder().rerank(args.question, candidates(fused, best, index.parts))
     else:
         from dense import Dense, Encoder, rrf
         semantic = Dense(texts, Encoder()).search(args.question, 20)
