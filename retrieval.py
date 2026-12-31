@@ -49,13 +49,16 @@ if __name__ == "__main__":
     parser.add_argument("pdf")
     parser.add_argument("question")
     parser.add_argument("--policy", choices=["raw", "focus", "expand", "strip"], default="raw")
-    parser.add_argument("--arm", choices=["bm25", "dense", "rrf", "passages", "passage-rrf", "rerank"], default="bm25")
+    parser.add_argument("--arm", choices=["bm25", "structured", "dense", "rrf", "passages", "passage-rrf", "rerank"], default="bm25")
     parser.add_argument("--reranker", choices=["minilm", "bge"], default="minilm",
                         help="model used by --arm rerank")
     args = parser.parse_args()
     texts = pages(args.pdf)
     if args.arm == "bm25":
         ranking = BM25(texts).search(rewrite(args.question, args.policy))
+    elif args.arm == "structured":
+        from structured import FieldBM25, search_decomposed
+        ranking = search_decomposed(FieldBM25(texts), args.question)
     elif args.arm in ("passages", "passage-rrf", "rerank"):
         from dense import Encoder, rrf
         from passages import Passages, candidates

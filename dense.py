@@ -1,11 +1,12 @@
 """CPU MiniLM sentence embeddings, exact cosine search and rank fusion."""
-from collections import Counter
 from pathlib import Path
 
 import faiss
 import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
+
+from structured import rrf
 
 
 class Encoder:
@@ -55,17 +56,3 @@ class Dense:
         scores, ids = self.index.search(self.encoder.encode([query]), self.index.ntotal)
         pairs = zip(ids[0].tolist(), scores[0].tolist())
         return sorted(pairs, key=lambda x: (-x[1], x[0]))[:k]
-
-
-def rrf(*rankings, k=5, constant=60):
-    """Fuse (id, score) lists using one-based ranks, ignoring score scales."""
-    if constant < 0 or k < 0:
-        raise ValueError("Expected nonnegative constant and result count")
-    scores = Counter()
-    for ranking in rankings:
-        seen = set()
-        for item, _ in ranking:
-            if item not in seen:
-                seen.add(item)
-                scores[item] += 1 / (constant + len(seen))
-    return sorted(scores.items(), key=lambda x: (-x[1], x[0]))[:k]

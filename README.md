@@ -88,3 +88,19 @@ python retrieval.py filing.pdf 'What was FY2022 capex?' --arm rerank --policy fo
 
 The optional BGE model uses a pinned quantized ONNX export with its own tokenizer.
 See the [FinanceBench reranker comparison](https://github.com/barreag/eval-workspace/blob/main/RERANKER_RESULTS.md).
+
+## Structured lexical search
+
+Run the stdlib-only Track 1 lexical pipeline without neural dependencies:
+
+```sh
+python retrieval.py filing.pdf 'What was FY2018 capital expenditure?' --arm structured
+```
+
+`--arm structured` combines index-time de-hyphenation and kerning normalization,
+a precomputed header-weighted `FieldBM25` index with anchored heading extraction
+and clause-bounded financial bigrams, boilerplate stripping, multi-statement
+sub-query decomposition, and sharp weighted RRF (`k=12`) over the statement
+sub-queries and concept-enriched raw query. Raw BM25 (`--arm bm25 --policy raw`)
+remains the default for general PDFs. See the
+[Track 1 ablation and FinQA transfer results](https://github.com/barreag/eval-workspace/blob/main/TRACK1_RESULTS.md).
