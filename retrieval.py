@@ -42,10 +42,12 @@ class BM25:
 
 if __name__ == "__main__":
     import argparse
+    from queries import rewrite
     import json
 
     parser = argparse.ArgumentParser()
     parser.add_argument("pdf")
     parser.add_argument("question")
+    parser.add_argument("--policy", choices=["raw", "focus", "expand", "strip"], default="raw")
     args = parser.parse_args()
-    print(json.dumps(BM25(pages(args.pdf)).search(args.question)))
+    print(json.dumps(BM25(pages(args.pdf)).search(rewrite(args.question, args.policy))))

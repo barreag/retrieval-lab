@@ -10,3 +10,9 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(index.search("revenue")[0][0], 3)
         with self.assertRaises(ValueError):
             BM25([""])
+
+    def test_query_policy(self):
+        from queries import rewrite
+        self.assertEqual(rewrite("Why sales?", "focus"), "Why sales?")
+        self.assertEqual(rewrite("Quick ratio?", "raw"), "Quick ratio?")
+        self.assertIn("receivables", rewrite("Quick ratio?", "focus"))

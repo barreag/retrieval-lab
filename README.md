@@ -15,3 +15,9 @@ word tokens, case folding, unique query terms, positive Robertson IDF, k1=1.2
 and b=0.75. Equal scores prefer earlier pages. No matching terms returns [].
 
 See [the protocol](PLAN.md) and [evaluation workspace](https://github.com/barreag/eval-workspace).
+
+For financial filings, try `python retrieval.py filing.pdf 'What was the quick ratio?' --policy focus`.
+The policy replaces recognized finance questions with likely table terms, falling
+back to the original query on no match. It can discard dates and qualifiers.
+Raw BM25 remains the default for general PDFs. See the
+[measured gains and regressions](https://github.com/barreag/eval-workspace/blob/main/RESULTS.md).
