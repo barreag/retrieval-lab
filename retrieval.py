@@ -1,0 +1,51 @@
+"""Single-filing search. Page identifiers are physical PDF offsets, starting at zero."""
+import math
+import re
+from collections import Counter, defaultdict
+
+
+def pages(path):
+    import pymupdf
+    with pymupdf.open(path) as document:
+        return [page.get_text() for page in document]
+
+
+def tokenize(text):
+    return re.findall(r"[^\W_]+", text.casefold())
+
+
+class BM25:
+    def __init__(self, texts, k1=1.2, b=0.75):
+        self.postings = defaultdict(list)
+        self.lengths = []
+        for page, text in enumerate(texts):
+            counts = Counter(tokenize(text))
+            self.lengths.append(counts.total())
+            for word, tf in counts.items():
+                self.postings[word].append((page, tf))
+        n = len(self.lengths)
+        if not sum(self.lengths):
+            raise ValueError("No searchable text")
+        avg = sum(self.lengths) / n
+        self.norm = [k1 * (1 - b + b * size / avg) for size in self.lengths]
+        self.k1 = k1
+
+    def search(self, query, k=5):
+        scores = Counter()
+        for word in dict.fromkeys(tokenize(query)):
+            hits = self.postings.get(word, ())
+            idf = math.log((len(self.lengths) + 1) / (len(hits) + 0.5))
+            for page, tf in hits:
+                scores[page] += idf * tf * (self.k1 + 1) / (tf + self.norm[page])
+        return sorted(scores.items(), key=lambda item: (-item[1], item[0]))[:k]
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("pdf")
+    parser.add_argument("question")
+    args = parser.parse_args()
+    print(json.dumps(BM25(pages(args.pdf)).search(args.question)))
