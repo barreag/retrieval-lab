@@ -147,3 +147,13 @@ The routed arm escalates an empty ranking and rejects non-finite or
 out-of-range thresholds. The CLI and the paired answer benchmark use
 `router.route_query`. An escalation is a decision for the caller to act on.
 Existing numeric thresholds are experimental policy settings.
+
+## Evidence packets
+
+`excerpts.excerpt_candidates` and `excerpts.pack_excerpts` select
+source-linked passages for an answer model. The packer keeps table rows
+together, includes local column headings and units, and avoids repeated or
+overlapping excerpts. It spends up to half the caller's token budget on
+the shared top-five core before considering additional pages. The caller
+supplies the target model's tokenizer and remains responsible for answer
+generation and citation validation.
