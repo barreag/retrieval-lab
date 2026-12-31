@@ -157,3 +157,24 @@ overlapping excerpts. It spends up to half the caller's token budget on
 the shared top-five core before considering additional pages. The caller
 supplies the target model's tokenizer and remains responsible for answer
 generation and citation validation.
+
+## Structured PDF parsing and PageIndex top layer
+
+Select an alternate extraction backend with `--parser` (default `pymupdf`) or
+enable automatic hierarchy navigation with `--arm pageindex`:
+
+```sh
+python retrieval.py filing.pdf 'What was FY2018 capex?' --parser pymupdf-structured --arm pageindex
+python -m pip install -r requirements-docling.txt   # optional separate venv for neural parsing
+python retrieval.py filing.pdf 'What was FY2018 capex?' --parser docling --arm slot
+```
+
+`parsing.py` preserves exact 0-based physical page counts across `pymupdf`,
+`pymupdf-structured` (layout rows, coordinate Markdown tables, visual headings),
+and optional `docling` (`do_ocr=False`, `TableFormerMode.FAST`). `tree.py` is
+stdlib-only and builds a PageIndex tree from embedded bookmarks, printed SEC
+Table of Contents (with printed-to-physical offset calibration), or visual
+heading fallback. It supports zero-LLM lexical navigation (`--arm pageindex`),
+strict-JSON LLM navigation (`pageindex_prompt` / `parse_llm_selection`), and
+soft hybrid fusion with whole-filing `FieldBM25 + slot`. See
+[Track 3 results](https://github.com/barreag/eval-workspace/blob/main/TRACK3_RESULTS.md).

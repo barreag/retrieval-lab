@@ -49,7 +49,9 @@ if __name__ == "__main__":
     parser.add_argument("pdf")
     parser.add_argument("question")
     parser.add_argument("--policy", choices=["raw", "focus", "expand", "strip"], default="raw")
-    parser.add_argument("--arm", choices=["bm25", "structured", "slot", "routed", "dense", "rrf",
+    parser.add_argument("--parser", choices=["pymupdf", "pymupdf-structured", "docling"], default="pymupdf",
+                        help="PDF extraction backend (default: pymupdf)")
+    parser.add_argument("--arm", choices=["bm25", "structured", "slot", "pageindex", "routed", "dense", "rrf",
                                           "passages", "passage-rrf", "contextual", "hybrid", "rerank"], default="bm25")
     parser.add_argument("--embedder", choices=["minilm", "bge-small"], default="minilm",
                         help="dense embedding model for semantic and hybrid arms")
@@ -60,7 +62,13 @@ if __name__ == "__main__":
     parser.add_argument("--threshold", type=float, default=None,
                         help="override escalation risk threshold for --arm routed")
     args = parser.parse_args()
-    texts = pages(args.pdf)
+    parsed_filing = None
+    if args.parser == "pymupdf":
+        texts = pages(args.pdf)
+    else:
+        from parsing import parse_filing
+        parsed_filing = parse_filing(args.pdf, parser=args.parser)
+        texts = parsed_filing.pages
     if args.arm == "bm25":
         ranking = BM25(texts).search(rewrite(args.question, args.policy))
     elif args.arm == "structured":
@@ -70,6 +78,14 @@ if __name__ == "__main__":
         from router import search_slot_reserved
         from structured import FieldBM25
         ranking = search_slot_reserved(FieldBM25(texts), args.question)
+    elif args.arm == "pageindex":
+        from parsing import parse_filing, parse_filing_from_pages
+        from structured import FieldBM25
+        from tree import build_tree, search_pageindex
+        if parsed_filing is None:
+            parsed_filing = parse_filing(args.pdf, parser="pymupdf")
+        nodes = build_tree(parsed_filing)
+        ranking = search_pageindex(FieldBM25(texts), nodes, args.question)["ranking"]
     elif args.arm == "routed":
         from router import route_filing
 
