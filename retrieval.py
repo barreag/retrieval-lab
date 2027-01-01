@@ -51,7 +51,8 @@ if __name__ == "__main__":
     parser.add_argument("--policy", choices=["raw", "focus", "expand", "strip"], default="raw")
     parser.add_argument("--parser", choices=["pymupdf", "pymupdf-structured", "docling"], default="pymupdf",
                         help="PDF extraction backend (default: pymupdf)")
-    parser.add_argument("--arm", choices=["bm25", "structured", "slot", "pageindex", "routed", "dense", "rrf",
+    parser.add_argument("--arm", choices=["bm25", "structured", "slot", "graph", "graph-tree", "graph-hybrid",
+                                          "pageindex", "routed", "dense", "rrf",
                                           "passages", "passage-rrf", "contextual", "hybrid", "rerank"], default="bm25")
     parser.add_argument("--embedder", choices=["minilm", "bge-small"], default="minilm",
                         help="dense embedding model for semantic and hybrid arms")
@@ -78,6 +79,29 @@ if __name__ == "__main__":
         from router import search_slot_reserved
         from structured import FieldBM25
         ranking = search_slot_reserved(FieldBM25(texts), args.question)
+    elif args.arm in ("graph", "graph-tree", "graph-hybrid"):
+        from graph import search_graph
+        from parsing import parse_filing
+        from structured import FieldBM25
+        from tree import build_tree
+        index = FieldBM25(texts)
+        nodes = None
+        tree_weight = 0.0
+        if args.arm in ("graph-tree", "graph-hybrid"):
+            if parsed_filing is None:
+                parsed_filing = parse_filing(args.pdf, parser=args.parser)
+            nodes = build_tree(parsed_filing)
+            tree_weight = 0.20
+        ranking = search_graph(index, texts, args.question, nodes=nodes, tree_weight=tree_weight)
+        if args.arm == "graph-hybrid":
+            from dense import Encoder, rrf
+            from passages import score_candidate_pages
+            pool = [page for page, _ in search_graph(
+                index, texts, args.question, k=15, nodes=nodes, tree_weight=tree_weight
+            )]
+            semantic, _ = score_candidate_pages(texts, pool, strip_boilerplate(args.question),
+                                                Encoder.from_model(args.embedder))
+            ranking = rrf(ranking, semantic, k=5, constant=12, weights=(1.0, 0.45))
     elif args.arm == "pageindex":
         from parsing import parse_filing, parse_filing_from_pages
         from structured import FieldBM25

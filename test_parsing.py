@@ -8,6 +8,7 @@ from parsing import (
     Heading,
     format_structured_page,
     load_parsed,
+    overlay_page_text,
     parse_filing_from_pages,
     save_parsed,
 )
@@ -69,6 +70,46 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(len(res.pages), 9)
         self.assertGreater(len(res.headings), 0)
         self.assertIn("|", "\n".join(res.pages))
+
+    def test_overlay_page_text_keeps_unselected_pages(self):
+        pages = ["Cover", "Balance sheet cash 10", "Cash flow capex 5"]
+        overlaid = overlay_page_text(pages, {2: "| Capex | 5 |\n| Cash | 10 |"})
+        self.assertEqual(overlaid[0], "Cover")
+        self.assertEqual(overlaid[1], "Balance sheet cash 10")
+        self.assertIn("| Capex | 5 |", overlaid[2])
+        self.assertEqual(len(overlaid), 3)
+
+    @unittest.skipUnless(importlib.util.find_spec("pymupdf"), "PyMuPDF not installed")
+    def test_parse_selected_pages_with_pymupdf_maps_source_ids(self):
+        sample = Path(__file__).parent.parent / "eval-workspace" / "data" / "ULTABEAUTY_2023Q4_EARNINGS.pdf"
+        if not sample.exists():
+            self.skipTest("Sample PDF not cached")
+        from parsing import parse_selected_pages, refine_ranked_pages
+        replacements, build_ms = parse_selected_pages(sample, [2, 0], parser="pymupdf")
+        self.assertEqual(sorted(replacements), [0, 2])
+        self.assertGreaterEqual(build_ms, 0.0)
+        self.assertIn("Share Repurchase", replacements[2])
+        scout = ["keep-cover", "keep-page-1", "keep-page-2-placeholder"] + ["x"] * 6
+        refined, mapped, _ = refine_ranked_pages(sample, scout, [2], parser="pymupdf")
+        self.assertEqual(refined[0], "keep-cover")
+        self.assertEqual(refined[1], "keep-page-1")
+        self.assertIn("Share Repurchase", refined[2])
+        self.assertEqual(mapped[2], refined[2])
+
+    @unittest.skipUnless(importlib.util.find_spec("pymupdf"), "PyMuPDF not installed")
+    def test_extract_selected_pdf_pages_preserves_source_ids(self):
+        sample = Path(__file__).parent.parent / "eval-workspace" / "data" / "ULTABEAUTY_2023Q4_EARNINGS.pdf"
+        if not sample.exists():
+            self.skipTest("Sample PDF not cached")
+        from parsing import extract_selected_pdf_pages
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "subset.pdf"
+            mapping = extract_selected_pdf_pages(sample, [0, 2, 7], dest)
+            self.assertEqual(mapping, [0, 2, 7])
+            import pymupdf
+            with pymupdf.open(dest) as doc:
+                self.assertEqual(len(doc), 3)
+                self.assertIn("Share Repurchase", doc[1].get_text())
 
 
 if __name__ == "__main__":

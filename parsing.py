@@ -317,6 +317,62 @@ def _parse_docling(pdf_path):
                         build_ms=1000 * (perf_counter() - t0))
 
 
+def overlay_page_text(pages, replacements):
+    """Return a copy of `pages` with selected physical pages replaced by higher-resolution text."""
+    out = list(pages)
+    for page, text in replacements.items():
+        idx = int(page)
+        if not 0 <= idx < len(out):
+            raise ValueError(f"Replacement page {idx} is outside 0..{len(out) - 1}")
+        out[idx] = text
+    return out
+
+
+def extract_selected_pdf_pages(pdf_path, page_ids, dest):
+    """Write a subset PDF containing `page_ids` in order; return the source page IDs kept."""
+    import pymupdf
+
+    kept = []
+    seen = set()
+    with pymupdf.open(str(pdf_path)) as src:
+        n_pages = len(src)
+        for page in page_ids:
+            if type(page) is not int or not 0 <= page < n_pages:
+                raise ValueError(f"Invalid page id {page!r} for {n_pages}-page PDF")
+            if page not in seen:
+                seen.add(page)
+                kept.append(page)
+        subset = pymupdf.open()
+        for page in kept:
+            subset.insert_pdf(src, from_page=page, to_page=page)
+        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        subset.save(str(dest))
+        subset.close()
+    return kept
+
+
+def parse_selected_pages(pdf_path, page_ids, parser="docling"):
+    """Parse only the requested physical pages and map subset output back to source IDs."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        dest = Path(tmp) / "subset.pdf"
+        mapping = extract_selected_pdf_pages(pdf_path, page_ids, dest)
+        parsed = parse_filing(dest, parser=parser)
+        if len(parsed.pages) != len(mapping):
+            raise ValueError(
+                f"Subset parse produced {len(parsed.pages)} pages for {len(mapping)} source IDs"
+            )
+        replacements = {src: parsed.pages[i] for i, src in enumerate(mapping)}
+        return replacements, parsed.build_ms
+
+
+def refine_ranked_pages(pdf_path, pages, page_ids, parser="docling"):
+    """Overlay higher-resolution text onto already-ranked physical pages only."""
+    replacements, build_ms = parse_selected_pages(pdf_path, page_ids, parser=parser)
+    return overlay_page_text(pages, replacements), replacements, build_ms
+
+
 def parse_filing(pdf_path, parser="pymupdf"):
     """Parse a PDF filing into exact 0-based physical pages with optional layout metadata."""
     if parser == "pymupdf":

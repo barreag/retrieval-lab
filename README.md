@@ -178,3 +178,26 @@ heading fallback. It supports zero-LLM lexical navigation (`--arm pageindex`),
 strict-JSON LLM navigation (`pageindex_prompt` / `parse_llm_selection`), and
 soft hybrid fusion with whole-filing `FieldBM25 + slot`. See
 [Track 3 results](https://github.com/barreag/eval-workspace/blob/main/TRACK3_RESULTS.md).
+
+## Lazy Docling packing and PageIndex/cross-reference graph
+
+Keep fast `PyMuPDF` extraction for search, then re-parse only the ranked pages
+with Docling before packing evidence. `--arm graph` adds deterministic `Note N`
+hops on top of `slot`. `--arm graph-tree` softly fuses the PageIndex tree
+(weight `0.20`) and never locks search inside a chapter. `--arm graph-hybrid`
+adds `bge-small` FAISS as a third voter on the graph candidate pool.
+
+```sh
+python retrieval.py filing.pdf 'Has Verizon increased its debt on balance sheet?' --arm graph
+python retrieval.py filing.pdf 'Has Verizon increased its debt on balance sheet?' --arm graph-tree
+python retrieval.py filing.pdf 'Has Verizon increased its debt on balance sheet?' --arm graph-hybrid --embedder bge-small
+python -c "from parsing import refine_ranked_pages; print(refine_ranked_pages('filing.pdf', pages, [76], parser='docling')[2])"
+```
+
+`graph.py` indexes note openings (skipping table-of-contents pages), follows
+`See Note N` citations from the top slot pages, and inserts at most one hop
+page when its opening lines match at least two distinctive query terms and beat
+the last ranked page. Unselected pages keep their scout text. Image-only PDFs
+still escalate through `--arm routed` (`no_searchable_text`); Docling OCR remains
+an explicit caller fallback. See
+[Track 4 results](https://github.com/barreag/eval-workspace/blob/main/TRACK4_RESULTS.md).
