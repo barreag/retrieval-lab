@@ -4,6 +4,33 @@ from excerpts import blocks, excerpt_candidates, pack_excerpts
 
 
 class ExcerptTests(unittest.TestCase):
+    def test_separate_annual_tables_update_the_year_without_consuming_heading_as_value(self):
+        def table(year, sales, total):
+            return (f"{year}\nCompany excluding\nFord Credit\nFord Credit\nConsolidated\n"
+                    f"Vehicle sales\n$\n{sales}\n—\n{sales}\nTotal revenue\n{total}\n")
+
+        text = ("NOTE 4. REVENUE\nThe following tables show revenue (in millions).\n"
+                + table(2022, "1,200", "1,270") + table(2023, "1,300", "1,390")
+                + table(2024, "1,455", "1,490") + "__________\nExtended service contracts are included.")
+        pieces = blocks(text)
+        rows = [piece for piece in pieces if piece.text.startswith(("Vehicle sales", "Total revenue"))]
+        self.assertEqual(len(rows), 6)
+        for year, pair in zip((2022, 2023, 2024), (rows[:2], rows[2:4], rows[4:]), strict=True):
+            for row in pair:
+                self.assertTrue(row.header.endswith(f"| {year}"), row.header)
+                self.assertIn("(in millions)", row.header)
+            self.assertNotIn(f"| {year + 1}", pair[1].text)
+        self.assertNotIn("2024", pieces[-1].header)
+        choices = excerpt_candidates("What was vehicle sales revenue for FY2024?", [text], [0])
+        current = next(choice for choice in choices if "$1,455" in choice.text)
+        self.assertIn("| 2024\nVehicle sales", current.text)
+        self.assertNotIn("1,300", current.text)
+
+    def test_four_digit_data_cell_beside_other_values_stays_in_row(self):
+        rows = blocks("December 31,\n2024\n2023\nProduction units\n2024\n1800")
+        self.assertEqual(rows[-1].text, "Production units | 2024 | 1800")
+        self.assertTrue(rows[-1].header.endswith("2024 | 2023"))
+
     def test_pdf_rows_keep_columns_and_signs(self):
         pieces = blocks(
             "Consolidated Statements of Cash Flows\nYears ended December 31\n"

@@ -1,9 +1,10 @@
 """Stdlib-only PageIndex cross-reference graph used alongside FieldBM25 slot ranking."""
+from functools import lru_cache
 import re
 
 from queries import STOPWORDS, decompose_query
 from retrieval import tokenize
-from router import search_slot_reserved
+from router import DEFAULT_T1_THRESHOLD, route_decision, search_slot_reserved
 from structured import normalize_text, norm_token, rrf
 from tree import navigate_tree_lexical
 
@@ -21,7 +22,7 @@ NOTE_NUM_RE = re.compile(r"\d+[A-Za-z]?")
 NOTE_END_RE = re.compile(
     r"(?im)^(?:exhibit\s+\d|signatures?|item\s+[2-9]\b|part\s+ii\b)|certification pursuant"
 )
-_NOTE_CACHE = {}
+NOTE_CACHE_SIZE = 16
 GENERIC_TERMS = STOPWORDS | {
     "balance", "sheet", "sheets", "statement", "statements", "cash", "flow", "flows",
     "income", "asset", "assets", "fiscal", "year", "years", "period", "company",
@@ -43,10 +44,13 @@ def _is_toc_page(text):
 
 
 def index_notes(pages):
-    """Map note numbers to physical pages whose text opens that note."""
-    cached = _NOTE_CACHE.get(id(pages))
-    if cached is not None and cached[0] is pages:
-        return cached[1]
+    """Map normalized note IDs to page offsets for this ordered version of the text."""
+    return {note: list(offsets) for note, offsets in _cached_note_index(tuple(pages)).items()}
+
+
+@lru_cache(maxsize=NOTE_CACHE_SIZE)
+def _cached_note_index(pages):
+    """Key by an immutable snapshot so replacements and reordered pages invalidate the index."""
     found = {}
     in_notes = False
     for page, text in enumerate(pages):
@@ -64,26 +68,30 @@ def index_notes(pages):
         for key in keys:
             if not NOTE_KEY_RE.fullmatch(key):
                 continue
-            found.setdefault(key, [])
-            if page not in found[key]:
-                found[key].append(page)
-    _NOTE_CACHE[id(pages)] = (pages, found)
-    return found
+            offsets = found.setdefault(key.casefold(), [])
+            if not offsets or offsets[-1] != page:
+                offsets.append(page)
+    return {key: tuple(offsets) for key, offsets in found.items()}
 
 
 def referenced_notes(text):
     """Return note numbers cited on a page, preserving first-seen order."""
-    seen = []
+    seen = {}
     for match in NOTE_REF_RE.finditer(text):
         for key in NOTE_NUM_RE.findall(match.group(1)):
-            if key not in seen:
-                seen.append(key)
-    return seen
+            seen[key.casefold()] = None
+    return list(seen)
 
 
 def expand_note_hops(pages, seed_pages, notes=None):
     """Follow Note N citations from seed pages to the pages that open those notes."""
-    notes = index_notes(pages) if notes is None else notes
+    if notes is None:
+        notes = _cached_note_index(tuple(pages))
+    else:
+        normalized = {}
+        for key, offsets in notes.items():
+            normalized.setdefault(key.casefold(), []).extend(offsets)
+        notes = normalized
     hops = []
     visited = set(seed_pages)
     for page in seed_pages:
@@ -135,6 +143,17 @@ def insert_matched_hops(base_pages, pages, question, hops, min_terms=2):
     if best_n > victim_n:
         ranking[-1] = best_page
     return ranking
+
+
+def graph_answer_fallback(pages, lexical_pages, question, *, risk, answer_usable,
+                          threshold=DEFAULT_T1_THRESHOLD, min_terms=2):
+    """Return a changed candidate list for a low-confidence lexical answer, when available."""
+    decision = route_decision(risk, threshold, hard_rule=not answer_usable)
+    if decision["action"] == "accept":
+        return list(lexical_pages), decision["reason"], []
+    hops = expand_note_hops(pages, lexical_pages)
+    ranking = insert_matched_hops(lexical_pages, pages, question, hops, min_terms=min_terms)
+    return ranking, decision["reason"], hops
 
 
 def _tree_ranked_pages(index, nodes, question, limit=15):

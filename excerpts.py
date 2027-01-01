@@ -11,8 +11,10 @@ from structured import HEADING_RE, norm_token, normalize_text
 VALUE_LINE = re.compile(r"^[\s\d,.()%$€£+−–—-]+$")
 VALUE = re.compile(r"(?<!\w)[-−]?\(?\d[\d,.]*\)?%?")
 YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+STANDALONE_YEAR = re.compile(r"(?i)(?:FY\s*)?((?:19|20)\d{2})")
 UNITS = re.compile(r"(?i)^\(?\$?\s*(?:amounts?\s+|dollars?\s+)?in\s+(?:thousands|millions|billions)\b")
 DATE_LINE = re.compile(r"(?i)^(?:for the (?:fiscal |years? |months? )?end|as of |at (?:december|september|june|march)|(?:december|september|june|march) \d)")
+YEAR_END = re.compile(r"(?i)^(?:fiscal\s+)?years?\s+ended\b")
 PART_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])")
 METRIC_PHRASES = [
     (r"repurchas|buyback", "share repurchase; stock repurchase; repurchased; common stock at a cost"),
@@ -60,13 +62,36 @@ def _heading(line):
     )
 
 
+def stacked_year_starts(lines):
+    """Find single-year tables with the same opening labels repeated in different years."""
+    groups = defaultdict(list)
+    for offset, line in enumerate(lines):
+        match = STANDALONE_YEAR.fullmatch(line)
+        if not match or (offset and STANDALONE_YEAR.fullmatch(lines[offset - 1])):
+            continue
+        labels = []
+        for label in lines[offset + 1:offset + 7]:
+            if (VALUE_LINE.fullmatch(label) or STANDALONE_YEAR.fullmatch(label)
+                    or DATE_LINE.match(label) or YEAR_END.match(label)):
+                break
+            labels.append(" ".join(tokenize(label)))
+        if len(labels) >= 2:
+            groups[tuple(labels)].append((offset, int(match[1])))
+    return {
+        offset: year for tables in groups.values() if len({year for _, year in tables}) > 1
+        for offset, year in tables
+    }
+
+
 def blocks(text):
     """Preserve rows and inherit local column labels, statement titles and units."""
     lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+    stacked_years = stacked_year_starts(lines)
     result = []
     section = ""
     details = []
     columns = ""
+    stacked_table = False
     paragraph = []
 
     def header():
@@ -85,10 +110,19 @@ def blocks(text):
         if line.casefold() == "table of contents":
             i += 1
             continue
-        if _heading(line):
+        if i in stacked_years:
+            flush()
+            columns = line
+            stacked_table = True
+        elif _heading(line):
             flush()
             section = line.lstrip("# ")
             details, columns = [], ""
+            stacked_table = False
+        elif stacked_table and re.fullmatch(r"_{3,}", line):
+            flush()
+            columns = ""
+            stacked_table = False
         elif UNITS.match(line) or (len(line) <= 90 and DATE_LINE.match(line)):
             flush()
             if len(details) < 4:
@@ -100,10 +134,17 @@ def blocks(text):
                 i += 1
             else:
                 result.append(Block(line, header()))
+        elif i + 1 in stacked_years and not VALUE_LINE.fullmatch(line):
+            flush()
+            if len(details) < 4:
+                details.append(line)
+            else:
+                paragraph.append(line)
         elif i + 1 < len(lines) and not VALUE_LINE.fullmatch(line) and VALUE_LINE.fullmatch(lines[i+1]):
             flush()
             nums = []
-            while i + 1 < len(lines) and VALUE_LINE.fullmatch(lines[i+1]):
+            while (i + 1 < len(lines) and i + 1 not in stacked_years
+                   and VALUE_LINE.fullmatch(lines[i+1])):
                 i += 1
                 nums.append(lines[i])
             # A line ending in a date followed by standalone years is a column header.

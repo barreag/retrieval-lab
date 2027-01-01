@@ -2,7 +2,10 @@
 import unittest
 
 from graph import (
+    NOTE_CACHE_SIZE,
+    _cached_note_index,
     expand_note_hops,
+    graph_answer_fallback,
     index_notes,
     insert_matched_hops,
     referenced_notes,
@@ -30,6 +33,42 @@ def _verizon_like_pages():
 
 
 class GraphTests(unittest.TestCase):
+    def test_note_suffix_matches_case_insensitively(self):
+        pages = ["See note 2a and Note 2A.", "Note 2A. Financial Instruments"]
+        self.assertEqual(referenced_notes(pages[0]), ["2a"])
+        self.assertEqual(index_notes(pages), {"2a": [1]})
+        self.assertEqual(expand_note_hops(pages, [0]), [1])
+        self.assertEqual(expand_note_hops(pages, [0], {"2A": [1]}), [1])
+        pages[0], pages[1] = "See Note 2A", "note 2a. Financial Instruments"
+        self.assertEqual(expand_note_hops(pages, [0]), [1])
+
+    def test_cache_tracks_replacements_reordering_and_append(self):
+        pages = ["Cover", "Note 2A. Debt", "Other"]
+        index_notes(pages)["2a"].append(10)
+        self.assertEqual(index_notes(pages), {"2a": [1]})
+        pages[1] = "Note 4. Debt"
+        self.assertEqual(index_notes(pages), {"4": [1]})
+        pages.reverse()
+        pages.insert(0, "Amendment")
+        pages.append("Note 7. Leases")
+        self.assertEqual(index_notes(pages), {"4": [2], "7": [4]})
+
+    def test_cache_is_bounded(self):
+        for filing in range(NOTE_CACHE_SIZE + 3):
+            index_notes([f"Filing {filing}", "Note 1. Debt"])
+        self.assertEqual(_cached_note_index.cache_info().currsize, NOTE_CACHE_SIZE)
+
+    def test_answer_fallback_expands_only_after_low_confidence(self):
+        pages = _verizon_like_pages()
+        lexical = [3, 5]
+        question = "Has Acme increased its outstanding long-term debt?"
+        untouched = graph_answer_fallback(pages, lexical, question, risk=0.715, answer_usable=True)
+        self.assertEqual(untouched, (lexical, "below_threshold", []))
+        expanded = graph_answer_fallback(pages, lexical, question, risk=0.716, answer_usable=True)
+        self.assertEqual(expanded, ([3, 6], "risk_threshold", [6]))
+        abstained = graph_answer_fallback(pages, lexical, question, risk=0.1, answer_usable=False)
+        self.assertEqual(abstained, ([3, 6], "hard_rule", [6]))
+
     def test_note_index_and_one_hop_from_balance_sheet(self):
         pages = _verizon_like_pages()
         notes = index_notes(pages)
